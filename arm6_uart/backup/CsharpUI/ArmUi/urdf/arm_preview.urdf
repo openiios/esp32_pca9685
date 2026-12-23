@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<robot name="color_arm_measured_preview">
+  <!-- 离线外形核对。关节零角对应示教参考姿态。单位为 m 和 rad。
+       底座坐标 +X 朝抓取区，+Y 向左，+Z 向上。
+       依据 docs/实机结构核对/实测记录表.md。滑块范围只用于目视核对，
+       未标定转向、装机限位、PWM 到机械角的映射或动力学参数。
+
+       实测质量（2026-11-30，单位 g）：
+         机械臂（含夹爪，不含底盘）  661.3  -> 0.6613 kg
+         底盘小车（不含机械臂）     2280.9  -> 2.2809 kg
+       目前只有总质量，没有逐连杆质量和质心。下面的 inertial 是
+       “总质量集中 + 占位惯量”，只用于把重量记录进模型，不能当作
+       精确动力学参数；后续实测逐连杆质量/尺寸后再拆分。 -->
+  <material name="bracket"><color rgba="0.24 0.29 0.32 1"/></material>
+  <material name="servo"><color rgba="0.12 0.15 0.17 1"/></material>
+  <material name="blue_servo"><color rgba="0.07 0.44 0.68 1"/></material>
+  <material name="alloy"><color rgba="0.75 0.79 0.81 1"/></material>
+  <material name="brass"><color rgba="0.85 0.65 0.32 1"/></material>
+  <material name="tcp_marker"><color rgba="0.98 0.39 0.11 1"/></material>
+
+  <!-- 尺寸已实测的关节原点。外壳、支架、舵盘外形均为示意。 -->
+  <link name="base_link">
+    <!-- 机械臂总质量暂集中在此；逐连杆质量/质心待实测。 -->
+    <inertial>
+      <origin xyz="0 0 0"/>
+      <mass value="0.6613"/>
+      <inertia ixx="0.0062" ixy="0" ixz="0" iyy="0.0060" iyz="0" izz="0.0023"/>
+    </inertial>
+    <visual><origin xyz="0 0 -0.003"/><geometry><box size="0.14 0.15 0.006"/></geometry><material name="bracket"/></visual>
+    <visual><origin xyz="-0.010 0 0.032"/><geometry><box size="0.041 0.021 0.052"/></geometry><material name="servo"/></visual>
+    <visual><origin xyz="0 0 0.061"/><geometry><cylinder radius="0.012" length="0.008"/></geometry><material name="alloy"/></visual>
+    <!-- 碰撞外形按显示外形包络，供 MoveIt 2 自碰撞检查。 -->
+    <collision><origin xyz="0 0 -0.003"/><geometry><box size="0.14 0.15 0.006"/></geometry></collision>
+    <collision><origin xyz="-0.010 0 0.032"/><geometry><box size="0.041 0.021 0.052"/></geometry></collision>
+    <collision><origin xyz="0 0 0.061"/><geometry><cylinder radius="0.012" length="0.008"/></geometry></collision>
+  </link>
+  <!-- 底盘质量只做记录：没有车体几何和尺寸，惯量是占位值。
+       底盘实际在机械臂底座下方，这里固定在同一原点，仅用于总质量统计。 -->
+  <link name="chassis_link">
+    <inertial>
+      <origin xyz="0 0 0"/>
+      <mass value="2.2809"/>
+      <inertia ixx="0.0103" ixy="0" ixz="0" iyy="0.0146" iyz="0" izz="0.0195"/>
+    </inertial>
+  </link>
+  <joint name="chassis_mount" type="fixed">
+    <parent link="base_link"/><child link="chassis_link"/>
+    <origin xyz="0 0 0"/>
+  </joint>
+
+  <!-- joint5 的限位也按 pick 动作的名义范围放宽（CH5 145–285 计数），
+       对应约 ±0.60 rad。方向尚未核对，待实测后收紧。 -->
+  <joint name="joint5" type="revolute"> <!-- CH5 -->
+    <parent link="base_link"/><child link="yaw_bracket"/>
+    <origin xyz="0 0 0.065"/><axis xyz="0 0 1"/>
+    <limit lower="-0.60" upper="0.60" effort="0" velocity="0"/>
+  </joint>
+  <link name="yaw_bracket">
+    <visual><origin xyz="0.010 0.027 0.002" rpy="0 0 1.2161"/><geometry><box size="0.066 0.023 0.004"/></geometry><material name="bracket"/></visual>
+    <visual><origin xyz="0.020 0.042 0.020"/><geometry><box size="0.038 0.023 0.034"/></geometry><material name="blue_servo"/></visual>
+    <collision><origin xyz="0.010 0.027 0.002" rpy="0 0 1.2161"/><geometry><box size="0.066 0.023 0.004"/></geometry></collision>
+    <collision><origin xyz="0.020 0.042 0.020"/><geometry><box size="0.038 0.023 0.034"/></geometry></collision>
+  </link>
+
+  <!-- CH4 臂根实测 (20, 54, 20) mm。其余四段仅有侧面投影长度。
+       预览暂设后三个俯仰轴互相平行，臂段共面。参考姿态中各段从 +Z 朝
+       +X 的倾角取 -82、+21、+9、+32 度。倾角、侧向错位与轴向待实机核对。
+       子关节的 rpy 是相对父构件的安装角。 -->
+  <!-- joint4 的限位临时按 pick 动作的名义范围放宽（CH4 80–337 计数），
+       否则 MoveIt 会把真机反馈截断在 ±0.52 rad。方向尚未核对，待实测后收紧。 -->
+  <joint name="joint4" type="revolute"> <!-- CH4 -->
+    <parent link="yaw_bracket"/><child link="upper_arm"/>
+    <origin xyz="0.020 0.054 0.020" rpy="0 -1.43117 0"/><axis xyz="0 1 0"/>
+    <limit lower="-0.12" upper="2.98" effort="0" velocity="0"/>
+  </joint>
+  <link name="upper_arm">
+    <visual><origin xyz="0 0 0" rpy="1.5708 0 0"/><geometry><cylinder radius="0.011" length="0.014"/></geometry><material name="brass"/></visual>
+    <visual><origin xyz="0 0.009 0.0525"/><geometry><box size="0.021 0.004 0.105"/></geometry><material name="bracket"/></visual>
+    <visual><origin xyz="0 -0.013 0.0525"/><geometry><box size="0.021 0.004 0.105"/></geometry><material name="bracket"/></visual>
+    <visual><origin xyz="0 0 0.089"/><geometry><box size="0.027 0.021 0.034"/></geometry><material name="servo"/></visual>
+    <collision><origin xyz="0 0 0" rpy="1.5708 0 0"/><geometry><cylinder radius="0.011" length="0.014"/></geometry></collision>
+    <collision><origin xyz="0 0.009 0.0525"/><geometry><box size="0.021 0.004 0.105"/></geometry></collision>
+    <collision><origin xyz="0 -0.013 0.0525"/><geometry><box size="0.021 0.004 0.105"/></geometry></collision>
+    <collision><origin xyz="0 0 0.089"/><geometry><box size="0.027 0.021 0.034"/></geometry></collision>
+  </link>
+  <joint name="joint3" type="revolute"> <!-- CH3 -->
+    <parent link="upper_arm"/><child link="forearm"/>
+    <origin xyz="0 0 0.105" rpy="0 1.79769 0"/><axis xyz="0 1 0"/>
+    <limit lower="-0.52" upper="0.52" effort="0" velocity="0"/>
+  </joint>
+  <link name="forearm">
+    <visual><origin rpy="1.5708 0 0"/><geometry><cylinder radius="0.010" length="0.033"/></geometry><material name="alloy"/></visual>
+    <visual><origin xyz="0 0.014 0.048"/><geometry><box size="0.025 0.003 0.096"/></geometry><material name="bracket"/></visual>
+    <visual><origin xyz="0 -0.014 0.048"/><geometry><box size="0.025 0.003 0.096"/></geometry><material name="bracket"/></visual>
+    <visual><origin xyz="0 0 0.079"/><geometry><box size="0.030 0.025 0.034"/></geometry><material name="servo"/></visual>
+    <collision><origin rpy="1.5708 0 0"/><geometry><cylinder radius="0.010" length="0.033"/></geometry></collision>
+    <collision><origin xyz="0 0.014 0.048"/><geometry><box size="0.025 0.003 0.096"/></geometry></collision>
+    <collision><origin xyz="0 -0.014 0.048"/><geometry><box size="0.025 0.003 0.096"/></geometry></collision>
+    <collision><origin xyz="0 0 0.079"/><geometry><box size="0.030 0.025 0.034"/></geometry></collision>
+  </link>
+  <joint name="joint2" type="revolute"> <!-- CH2 -->
+    <parent link="forearm"/><child link="wrist"/>
+    <origin xyz="0 0 0.096" rpy="0 -0.20944 0"/><axis xyz="0 1 0"/>
+    <limit lower="-0.52" upper="0.52" effort="0" velocity="0"/>
+  </joint>
+  <link name="wrist">
+    <visual><origin rpy="1.5708 0 0"/><geometry><cylinder radius="0.010" length="0.033"/></geometry><material name="brass"/></visual>
+    <visual><origin xyz="0 0 0.021"/><geometry><box size="0.028 0.025 0.043"/></geometry><material name="servo"/></visual>
+    <visual><origin xyz="0 0 0.044"/><geometry><cylinder radius="0.010" length="0.004"/></geometry><material name="alloy"/></visual>
+    <collision><origin rpy="1.5708 0 0"/><geometry><cylinder radius="0.010" length="0.033"/></geometry></collision>
+    <collision><origin xyz="0 0 0.021"/><geometry><box size="0.028 0.025 0.043"/></geometry></collision>
+    <collision><origin xyz="0 0 0.044"/><geometry><cylinder radius="0.010" length="0.004"/></geometry></collision>
+  </link>
+  <joint name="joint1" type="revolute"> <!-- CH1，沿夹爪纵轴转动 -->
+    <parent link="wrist"/><child link="gripper_body"/>
+    <origin xyz="0 0 0.046" rpy="0 0.40143 0"/><axis xyz="0 0 1"/>
+    <limit lower="-0.52" upper="0.52" effort="0" velocity="0"/>
+  </joint>
+  <link name="gripper_body">
+    <visual><origin xyz="0 0 0.018"/><geometry><box size="0.035 0.012 0.036"/></geometry><material name="alloy"/></visual>
+    <visual><origin xyz="0 -0.014 0.020"/><geometry><box size="0.029 0.017 0.030"/></geometry><material name="servo"/></visual>
+    <collision><origin xyz="0 0 0.018"/><geometry><box size="0.035 0.012 0.036"/></geometry></collision>
+    <collision><origin xyz="0 -0.014 0.020"/><geometry><box size="0.029 0.017 0.030"/></geometry></collision>
+  </link>
+
+  <!-- CH0 用两根镜像手指标示开合。零角约 5 mm 净开口，来自 PWM 201
+       空载估测。滑块角度描述示意手指的转动，不能直接换算成舵机 PWM。 -->
+  <joint name="r_joint" type="revolute">
+    <parent link="gripper_body"/><child link="finger_right"/>
+    <origin xyz="0.013 0 0.032"/><axis xyz="0 1 0"/>
+    <limit lower="0" upper="0.26" effort="0" velocity="0"/>
+  </joint>
+  <link name="finger_right">
+    <visual><origin xyz="-0.00425 0 0.031" rpy="0 -0.13625 0"/><geometry><box size="0.005 0.009 0.063"/></geometry><material name="alloy"/></visual>
+    <visual><origin xyz="-0.0085 0 0.068"/><geometry><box size="0.004 0.010 0.016"/></geometry><material name="alloy"/></visual>
+    <collision><origin xyz="-0.00425 0 0.031" rpy="0 -0.13625 0"/><geometry><box size="0.005 0.009 0.063"/></geometry></collision>
+    <collision><origin xyz="-0.0085 0 0.068"/><geometry><box size="0.004 0.010 0.016"/></geometry></collision>
+  </link>
+  <joint name="finger_mirror_joint" type="revolute">
+    <parent link="gripper_body"/><child link="finger_left"/>
+    <origin xyz="-0.013 0 0.032"/><axis xyz="0 -1 0"/>
+    <limit lower="0" upper="0.26" effort="0" velocity="0"/>
+    <mimic joint="r_joint"/>
+  </joint>
+  <link name="finger_left">
+    <visual><origin xyz="0.00425 0 0.031" rpy="0 0.13625 0"/><geometry><box size="0.005 0.009 0.063"/></geometry><material name="alloy"/></visual>
+    <visual><origin xyz="0.0085 0 0.068"/><geometry><box size="0.004 0.010 0.016"/></geometry><material name="alloy"/></visual>
+    <collision><origin xyz="0.00425 0 0.031" rpy="0 0.13625 0"/><geometry><box size="0.005 0.009 0.063"/></geometry></collision>
+    <collision><origin xyz="0.0085 0 0.068"/><geometry><box size="0.004 0.010 0.016"/></geometry></collision>
+  </link>
+
+  <!-- 工作 TCP 固定在 CH1 到红块接触中点的参考距离，不随单根手指转动。 -->
+  <joint name="tcp_mount" type="fixed">
+    <parent link="gripper_body"/><child link="grasp_tcp"/><origin xyz="0 0 0.105"/>
+  </joint>
+  <link name="grasp_tcp">
+    <visual><geometry><sphere radius="0.0022"/></geometry><material name="tcp_marker"/></visual>
+  </link>
+</robot>

@@ -1,0 +1,174 @@
+================================================================
+PYUI 串口通信类 (arm_serial.py) 使用说明
+================================================================
+
+一、文件与依赖
+----------------------------------------------------------------
+文件：arm_serial.py  —— ArmSerialClient 机械臂串口通信类
+依赖：pyserial
+
+安装依赖：
+    pip install pyserial
+
+语法/导入自检：
+    python -m py_compile arm_serial.py
+    python -c "import arm_serial; print(arm_serial.ArmSerialClient.list_ports())"
+
+注意：未安装 pyserial 时，构造 ArmSerialClient 会抛出：
+    ArmSerialError: 缺少 pyserial，请先执行: pip install pyserial
+
+二、通信协议
+----------------------------------------------------------------
+- 串口参数：115200，8N1，无流控（DTR/RTS 关闭，避免打开串口时复位 ESP32）
+- 命令：一行一条，ASCII，以 \n 结尾（send_line 自动追加）
+- 返回：一行一条，以 OK,... 或 ERR,... 开头
+- 运动为插值渐变；OK 只表示命令合法并写入 PCA9685，不代表舵机实际到位
+
+三、快速开始
+----------------------------------------------------------------
+from arm_serial import ArmSerialClient
+
+print(ArmSerialClient.list_ports())          # 列出可用串口，如 ['COM3']
+
+with ArmSerialClient("COM3") as arm:         # 自动 open / close
+    print(arm.status())                      # STATUS
+    arm.home()                               # HOME
+    arm.send_raw(5, 210)                     # RAW,5,210
+    arm.send_raw(2, 180)                     # RAW,2,180
+    arm.send_grip(50)                        # GRIP,50
+    print(arm.i2c_scan())                    # I2C
+
+不使用 with 的写法：
+    arm = ArmSerialClient("COM3")
+    arm.open()
+    ...
+    arm.close()
+
+四、API 说明
+----------------------------------------------------------------
+1) 端口与连接
+   ArmSerialClient.list_ports() -> list[str]
+       返回系统当前可用串口名（已排序），如 ['COM3', 'COM4']
+
+   ArmSerialClient(port=None, baudrate=115200, on_line=None, timeout=0.5)
+       port      串口名，如 "COM3"（也可在 open() 时传入）
+       baudrate  波特率，默认 115200
+       on_line   可选回调 Callable[[str], None]，收到一行时在接收线程调用
+       timeout   串口读超时(秒)，默认 0.5
+
+   open(port=None, baudrate=None)
+       打开串口；port/baudrate 省略时用构造参数。失败抛 ArmSerialError
+
+   close()
+       关闭串口并停止接收线程
+
+   is_open -> bool
+       当前是否已打开
+
+   支持 with ArmSerialClient(...) as arm: 上下文管理
+
+2) 收发
+   send_line(command) -> str
+       发送一条原始命令（自动追加 "\n"），返回实际发送的文本
+       串口未打开抛 ArmSerialError；命令为空抛 ValueError
+
+   wait_line(timeout=2.0) -> str | None
+       等待下一条返回行，超时返回 None
+
+   drain_lines() -> list[str]
+       取出当前已收到的全部返回行
+
+   lines: queue.Queue[str]
+       所有收到的完整返回行都会放入此队列（适合 UI/其它线程读取）
+
+   on_line: Callable[[str], None] | None
+       可选回调，在接收线程中触发；UI 中请自行切回主线程
+
+3) 指令封装
+   home() -> str | None
+       发送 HOME，返回响应（OK,HOME / ERR,LIMIT），超时 None
+
+   status() -> str | None
+       发送 STATUS，返回状态行，例如：
+       STATUS gripper=200 joint1=214 joint2=172 joint3=500 joint4=80 joint5=210 pca=OK idle
+
+   i2c_scan(timeout=5.0) -> list[str]
+       发送 I2C，收集扫描输出行（直到出现 "I2C scan" 或用完超时）
+
+   send_raw(ch, ticks, check_range=True) -> str | None
+       发送 RAW,<ch>,<ticks>
+       ch: 0..5；ticks 范围见下表；check_range=True 时本地预校验，
+       超出抛 ValueError；固件仍会再校验一次
+       返回 OK,RAW / ERR,LIMIT / ERR,CHANNEL，超时 None
+
+   send_grip(percent, check_range=True) -> str | None
+       发送 GRIP,<pct>，0=闭合 100=张开；0..100 之外抛 ValueError
+
+4) 异常
+   ArmSerialError  串口相关异常（缺 pyserial、打开/发送失败、未打开等）
+   ValueError      参数非法（空命令、通道/计数值越界等）
+
+五、通道与计数范围
+----------------------------------------------------------------
+通道编号 ch：
+  ch=0  gripper  夹爪        (210 = 闭合，80 = 张开)
+  ch=1  joint1   腕部滚转
+  ch=2  joint2   腕部俯仰
+  ch=3  joint3   小臂俯仰
+  ch=4  joint4   大臂俯仰
+  ch=5  joint5   底座偏航
+
+CHANNEL_TICK_RANGES（与固件 src/control.cpp 一致）：
+  ch=0  80..250
+  ch=1  80..500
+  ch=2  20..280
+  ch=3  80..550
+  ch=4  80..500
+  ch=5  80..400
+
+CHANNEL_NAMES：
+  {0: "gripper", 1: "joint1", 2: "joint2",
+   3: "joint3", 4: "joint4", 5: "joint5"}
+
+六、常用指令速查
+----------------------------------------------------------------
+  HOME                    所有通道回参考姿态 {200,214,172,500,80,210}
+  RAW,<ch>,<ticks>        单通道按 PCA 计数运动
+  GRIP,<pct>              夹爪 0=闭合 100=张开
+  STATUS                  打印各通道计数 / pca 状态 / moving|idle
+  I2C                     I2C 总线诊断扫描
+
+  返回示例：
+    OK,HOME / OK,RAW / OK,GRIP
+    ERR,LIMIT      数值超出该通道范围，或 HOME 参考姿态越界
+    ERR,CHANNEL    RAW 通道号 >= 6
+    ERR,FORMAT     命令不认识或格式不对（拼写、大小写、中文逗号/全角字符等）
+    ERR,LONG       一行超过 63 个字符
+    ERR,NOT_INIT   I2C 命令在初始化完成前调用
+
+七、命令行测试
+----------------------------------------------------------------
+  python arm_serial.py COM3
+
+会列出可用串口，并依次发送 STATUS、RAW,5,210、GRIP,50 并打印返回。
+
+八、在 UI / 线程中使用
+----------------------------------------------------------------
+- 接收在后台线程进行，回调 on_line 也在该线程触发；
+- 若对接 GUI（Tkinter/Qt/PyQt 等），建议用 arm.lines 队列轮询
+  （queue.get_nowait()），或在 on_line 中按照所用框架的方式切回 UI 线程；
+- 先发送与当前值不同的目标，否则目标等于当前位置时舵机不会动；
+- 程序为开环控制，没有位置反馈；调试时用限流电源、小步进，
+  听到持续嗡鸣立即断电。
+
+九、与 C# 版对应关系
+----------------------------------------------------------------
+  arm_serial.py (Python)          ArmUi/SerialPortService.cs (C#)
+  ------------------------------  ---------------------------------
+  list_ports()                    GetPortNames()
+  open() / close()                Open() / Close()
+  send_line()                     SendLine()
+  lines 队列 / on_line 回调        LineReceived 事件
+  wait_line() / drain_lines()     (由 UI 通过事件处理)
+  home()/status()/send_raw()...   由 UI 以命令行文本发送
+================================================================
